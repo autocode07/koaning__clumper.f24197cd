@@ -113,54 +113,6 @@ class Clumper:
         except Exception:
             raise RuntimeError("Error occured during reading in JSONL file")
 
-    @classmethod
-    def read_csv(cls, path, delimiter=",", fieldnames=None, nrows=None):
-        """
-        Reads in a csv file. Can also read files from url.
-        Arguments
-        ---------
-        path : filename or url
-        delimiter: must be a single character. `,` is the default.
-        fieldnames: You may prefer a different set of keys for the data, in which case, you can supply new keys with the fieldnames.
-        By default, the first row of the csv will provide the Clumper keys if fieldnames is None. If fieldnames is provided,
-        then the first row stays as part of the data. You should ensure that the correct number of fieldnames is supplied,
-        as an incorrect number can lead to truncation of the clumper. So, if you have seven columns and your fieldnames length is 3,
-        then every row will have only 3 values, the remaining four will be cut off.
-        nrows: Number of rows to read in. Useful when reading large files. If `None`, all rows are read.
-        Usage:
-        ```python
-        from clumper import Clumper
-        clump = Clumper.read_csv("tests/monopoly.csv")
-        assert len(clump) == 22
-        clump = Clumper.read_csv("tests/monopoly.csv", nrows = 10)
-        assert len(clump) == 10
-        clump = Clumper.read_csv("https://calmcode.io/datasets/monopoly.csv")
-        assert len(clump) == 22
-        # By default, the first row of the csv is treated as the keys of the Clumper.
-        # If the fieldnames argument is not None, then the first row stays as part of the data.
-        fieldnames = ['date', 'currency', 'country', 'price', 'dollar_rate', 'cost']
-        clump = Clumper.read_csv("https://calmcode.io/datasets/bigmac.csv",
-                                # supply new fieldnames
-                                 fieldnames=fieldnames)
-        # check first row :
-        first_row = ['date', 'currency_code','name','local_price', 'dollar_ex', 'dollar_price']
-        assert clump.head(1).equals([dict(zip(fieldnames, first_row))])
-        ```
-        """
-        if path.startswith("https:") or path.startswith("http:"):
-            with urllib.request.urlopen(path) as resp:
-                if fieldnames is None:
-                    fieldnames = resp.readline().decode().strip().split(",")
-                # this section allows us to chunk the rows, if nrows is supplied
-                body = it.islice(resp, 0, nrows)
-                body = (word.decode().strip().split(",") for word in body)
-                body = it.product([fieldnames], body)
-                return Clumper([dict(zip(key, values)) for key, values in body])
-
-        with open(path, newline="") as csvfile:
-            reader = csv.DictReader(csvfile, delimiter=delimiter, fieldnames=fieldnames)
-            return Clumper(list(it.islice(reader, 0, nrows)))
-
     def _create_new(self, blob):
         """
         Creates a new collection of data while preserving settings of the
@@ -379,58 +331,6 @@ class Clumper:
                 result.append(d_i)
         return self._create_new(result)
 
-    @dict_collection_only
-    def inner_join(self, other, mapping, lsuffix="", rsuffix="_joined"):
-        """
-        Performs an inner join on two collections.
-
-        ![](../img/inner_join.png)
-
-        Arguments:
-            other: another collection to join with
-            mapping: a dictionary of **left-keys**:**right-keys** that explain how to join
-            lsuffix: a suffix to add to the left keys in case of an overlap
-            rsuffix: a suffix to add to the right keys in case of an overlap
-
-        Usage:
-
-        ```python
-        from clumper import Clumper
-
-        left = Clumper([
-            {"a": 1, "b":4},
-            {"a": 2, "b":6},
-            {"a": 3, "b":8},
-        ])
-
-        right = Clumper([
-            {"c": 9, "b":4},
-            {"c": 8, "b":5},
-            {"c": 7, "b":6},
-        ])
-
-        result = left.inner_join(right, mapping={"b": "b"})
-        expected = [
-            {"a": 1, "b": 4, "c": 9},
-            {"a": 2, "b": 6, "c": 7},
-        ]
-
-        assert result.equals(expected)
-        ```
-        """
-        result = []
-        # This is a naive implementation. Speedup seems possible.
-        for d_i in self:
-            values_i = [d_i[k] for k in mapping.keys() if k in d_i.keys()]
-            for d_j in other:
-                values_j = [d_j[k] for k in mapping.values() if k in d_j.keys()]
-                if len(mapping) == len(values_i) == len(values_j):
-                    if values_i == values_j:
-                        result.append(
-                            Clumper._merge_dicts(d_i, d_j, mapping, lsuffix, rsuffix)
-                        )
-        return self._create_new(result)
-
     @property
     def only_has_dictionaries(self):
         return all([isinstance(d, dict) for d in self])
@@ -600,35 +500,6 @@ class Clumper:
         for func in funcs:
             data = [d for d in data if func(d)]
         return self._create_new(data)
-
-    def head(self, n=5):
-        """
-        Selects the top `n` items from the collection.
-
-        ![](../img/head.png)
-
-        Arguments:
-            n: the number of items to grab
-
-        Usage:
-
-        ```python
-        from clumper import Clumper
-
-        list_dicts = [{'a': 1}, {'a': 2}, {'a': 3}, {'a': 4}]
-
-        result = Clumper(list_dicts).head(2)
-        expected = [{'a': 1}, {'a': 2}]
-
-        assert result.equals(expected)
-        ```
-        """
-        if not isinstance(n, int):
-            raise ValueError(f"`n` must be a positive integer, got {n}")
-        if n < 0:
-            raise ValueError(f"`n` must be a positive integer, got {n}")
-        n = min(n, len(self))
-        return self._create_new([self.blob[i] for i in range(n)])
 
     def tail(self, n=5):
         """
@@ -814,7 +685,8 @@ class Clumper:
           .collect())
         ```
         """
-        return self._create_new([func(d) for d in self.blob])
+        """TODO: Implement this function"""
+        pass
 
     @dict_collection_only
     def keys(self, overlap=False):
@@ -916,62 +788,6 @@ class Clumper:
     @property
     def shape(self):
         return len(self), len(self.keys())
-
-    def reduce(self, **kwargs):
-        """
-        Reduce the collection using reducing functions.
-
-        ![](../img/reduce.png)
-
-        Arguments:
-            kwargs: key-function pairs
-
-        Usage:
-
-        ```python
-        from clumper import Clumper
-
-        list_ints = [1, 2, 3, 4, 5]
-
-        (Clumper(list_ints)
-          .reduce(sum_a = lambda x,y: x + y,
-                  min_a = lambda x,y: min(x, y),
-                  max_a = lambda x,y: max(x, y))
-          .collect())
-        ```
-        """
-        return self._create_new(
-            [{k: reduce(func, [b for b in self.blob]) for k, func in kwargs.items()}]
-        )
-
-    def pipe(self, func, *args, **kwargs):
-        """
-        Applies a function to the `Clumper` object in a chain-able manner.
-
-        ![](../img/pipe.png)
-
-        Arguments:
-            func: function to apply
-            args: arguments that will be passed to the function
-            kwargs: keyword-arguments that will be passed to the function
-
-        Usage:
-
-        ```python
-        from clumper import Clumper
-
-        list_dicts = [{'a': i} for i in range(100)]
-
-        def remove_outliers(clump, min_a, max_a):
-            return (clump
-                      .keep(lambda d: d['a'] >= min_a,
-                            lambda d: d['a'] <= max_a))
-
-        result = Clumper(list_dicts).pipe(remove_outliers, min_a=10, max_a=90)
-        assert len(result) == 81
-        ```
-        """
-        return func(self, *args, **kwargs)
 
     def collect(self):
         """
@@ -1176,32 +992,6 @@ class Clumper:
         ```
         """
         return self.summarise_col("min", col)
-
-    @dict_collection_only
-    @return_value_if_empty(value=None)
-    def max(self, col):
-        """
-        Returns maximum value that a key has.
-
-        ![](../img/max.png)
-
-        Usage:
-
-        ```python
-        from clumper import Clumper
-
-        list_of_dicts = [
-            {'a': 7},
-            {'a': 2, 'b': 7},
-            {'a': 3, 'b': 6},
-            {'a': 2, 'b': 7}
-        ]
-
-        assert Clumper(list_of_dicts).max("a") == 7
-        assert Clumper(list_of_dicts).max("b") == 7
-        ```
-        """
-        return self.summarise_col("max", col)
 
     @dict_collection_only
     @return_value_if_empty(value=[])
